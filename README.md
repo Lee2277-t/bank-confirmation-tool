@@ -26,7 +26,7 @@
 
 ### 使用现成 EXE（Windows 10/11）
 
-1. 打开 [Releases](https://github.com/Lee2277-t/bank-confirmation-tool/releases/latest)，下载发布包 `银行询证函批量生成.zip`。
+1. 打开 [Releases](https://github.com/Lee2277-t/bank-confirmation-tool/releases/latest)，下载 Windows x64 发布包（文件名形如 `bank-confirmation-tool-v1.0.0-windows-x64.zip`，校验和见同页的 `.sha256` 附件）。
 2. 解压后双击 `银行询证函批量生成工具.exe`，无需安装 Python；首次启动解压约 1～2 秒。
 3. 在主界面顶部填写回函与日期信息；将 Excel 发函清单拖入窗口（或点「试用内置样例」体验完整流程）。
 4. 选择输出目录，点击「一键批量生成银行询证函」。勾选「同步导出 PDF」时，本机需安装 Microsoft Word 或 WPS；未安装不影响 Word 生成。
