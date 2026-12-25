@@ -1,0 +1,9 @@
+# bank-confirmation-tool
+
+> Offline Python tool that generates standard Chinese Bank Confirmation Letters (Format I) in Word/PDF in batches from an Excel confirmation checklist. Includes built-in standard template (`assets/`), GUI (`gui.py`), and reusable core (`core.py`).
+
+## Entrypoints
+
+- GUI: `python gui.py` (or `启动工具.bat` on Windows)
+- Core module: `core.py`
+- Tests: `python -m pytest`
