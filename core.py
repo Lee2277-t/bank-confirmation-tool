@@ -390,7 +390,9 @@ def load_excel_data(
         sheet_names = list(wb.sheetnames)
         if not sheet_names:
             raise ValueError("Excel 文件中没有任何工作表")
-        if sheet_name and sheet_name in wb.sheetnames:
+        if sheet_name:
+            if sheet_name not in sheet_names:
+                raise ValueError(f"Excel 工作表不存在：{sheet_name}")
             ws = wb[sheet_name]
             active_sheet = sheet_name
         else:
@@ -418,12 +420,20 @@ def load_excel_data(
 
         headers: List[str] = []
         col_to_header: Dict[int, str] = {}
-        seen: Dict[str, int] = {}
+        seen_counts: Dict[str, int] = {}
+        reserved = set(raw_headers.values())
+        used = set()
         for c in col_indices:
             base = raw_headers[c]
-            cnt = seen.get(base, 0) + 1
-            seen[base] = cnt
-            unique = base if cnt == 1 else f"{base}({cnt})"
+            cnt = seen_counts.get(base, 0) + 1
+            unique = base
+            if cnt > 1:
+                unique = f"{base}({cnt})"
+                while unique in reserved or unique in used:
+                    cnt += 1
+                    unique = f"{base}({cnt})"
+            seen_counts[base] = cnt
+            used.add(unique)
             headers.append(unique)
             col_to_header[c] = unique
 
@@ -1105,6 +1115,9 @@ def export_control_ledger(
         ws.row_dimensions[r_idx].height = 20
         for c_idx, val in enumerate(row_cells, start=1):
             cell = ws.cell(r_idx, c_idx)
+            # A control ledger contains source values, not executable formulas.
+            if cell.data_type == "f":
+                cell.data_type = "s"
             cell.border = border
             if c_idx == 2:
                 cell.font = ok_font if item.status == "ok" else err_font
@@ -1139,16 +1152,19 @@ def group_bank_rows(
         return [[r] for r in rows]
 
     groups: Dict[Tuple[str, str], List[ExcelRow]] = {}
-    order: List[Tuple[str, str]] = []
+    result: List[List[ExcelRow]] = []
     for r in rows:
         comp = r.display_values.get(col_map.company, "").strip()
         bank = r.display_values.get(col_map.bank_header, "").strip()
-        key = (comp, bank) if (comp or bank) else (f"__row_{r.row_number}", "")
+        if not comp or not bank:
+            result.append([r])
+            continue
+        key = (comp, bank)
         if key not in groups:
             groups[key] = []
-            order.append(key)
+            result.append(groups[key])
         groups[key].append(r)
-    return [groups[k] for k in order]
+    return result
 
 
 def batch_generate_bank_confirmations(
@@ -1166,6 +1182,10 @@ def batch_generate_bank_confirmations(
     missing = col_map.missing_required()
     if missing:
         raise ValueError(f"以下必填字段未匹配到 Excel 列，请先选择对应列：{'、'.join(missing)}")
+    mapped_columns = set(asdict(col_map).values()) | {config.group_by_column}
+    missing_columns = sorted(mapped_columns.difference(dataset.headers, {""}))
+    if missing_columns:
+        raise ValueError(f"Excel 映射列不存在，请重新核对：{'、'.join(missing_columns)}")
 
     target_rows = [
         r

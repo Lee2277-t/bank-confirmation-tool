@@ -417,6 +417,79 @@ class TestBuiltinExcelWorkflow(unittest.TestCase):
                 self.assertEqual(len(other_tbl1.findall(f"{{{core.W_NS}}}tr")), 2)
 
 
+class TestExcelInputIntegrity(unittest.TestCase):
+    def test_existing_suffix_headers_do_not_overwrite_columns(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            source = Path(tmpdir) / "synthetic.xlsx"
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            ws.append(["余额", "余额", "余额(2)", "余额"])
+            ws.append([100, 200, 300, 400])
+            wb.save(source)
+            wb.close()
+            dataset = core.load_excel_data(str(source))
+            self.assertEqual(dataset.headers, ["余额", "余额(3)", "余额(2)", "余额(4)"])
+            self.assertEqual(list(dataset.rows[0].values.values()), [100, 200, 300, 400])
+
+    def test_explicit_missing_sheet_and_stale_mapping_do_not_generate(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            source = Path(tmpdir) / "synthetic.xlsx"
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            ws.title = "Approved"
+            ws.append(["单位名称", "余额", "银行账号", "函证抬头", "索引号"])
+            ws.append(["合成企业", 42.5, "000123", "示例银行", "SYN-1"])
+            wb.save(source)
+            wb.close()
+            config = core.BankGenerationConfig(
+                excel_path=str(source), output_dir=str(Path(tmpdir) / "not-created"), sheet_name="Missing"
+            )
+            with self.assertRaisesRegex(ValueError, "工作表不存在"):
+                core.batch_generate_bank_confirmations(config)
+            self.assertFalse(Path(config.output_dir).exists())
+            config.sheet_name = "Approved"
+            config.column_mapping = core.auto_match_bank_columns(core.load_excel_data(str(source)).headers)
+            config.column_mapping.balance = "Removed balance header"
+            with self.assertRaisesRegex(ValueError, "列不存在"):
+                core.batch_generate_bank_confirmations(config)
+            self.assertFalse(Path(config.output_dir).exists())
+            config.column_mapping.balance = "余额"
+            summary = core.batch_generate_bank_confirmations(config)
+            self.assertEqual((summary.total, summary.succeeded, summary.failed), (1, 1, 0))
+
+    def test_incomplete_identity_is_never_merged(self):
+        mapping = core.ColumnMapping(company="company", bank_header="bank")
+        data = [("A", ""), ("A", ""), ("", "B"), ("", "B"), ("A","B"), ("A","B")]
+        rows = [
+            core.ExcelRow(i, False, {}, {"company":company, "bank":bank})
+            for i, (company,bank) in enumerate(data, start=2)
+        ]
+        grouped = core.group_bank_rows(rows, mapping, True)
+        self.assertEqual([[r.row_number for r in group] for group in grouped], [[2],[3],[4],[5],[6,7]])
+
+    def test_ledger_keeps_source_text_as_literal(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            source = Path(tmpdir) / "synthetic.xlsx"
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            ws.append(["单位名称", "余额", "银行账号", "函证抬头", "索引号"])
+            ws.append(["合成企业", 42.5, "000123", "示例银行", "=1+1"])
+            ws["E2"].data_type = "s"
+            wb.save(source)
+            wb.close()
+            config = core.BankGenerationConfig(
+                excel_path=str(source), output_dir=str(Path(tmpdir) / "out"), export_ledger=True
+            )
+            summary = core.batch_generate_bank_confirmations(config)
+            self.assertEqual(summary.succeeded, 1)
+            result = openpyxl.load_workbook(summary.ledger_path, data_only=False)
+            try:
+                self.assertEqual(result.active["F2"].value, "=1+1")
+                self.assertEqual(result.active["F2"].data_type, "s")
+            finally:
+                result.close()
+
+
 class TestSyntheticFilteredExcelRegression(unittest.TestCase):
     """场景 4：Excel 筛选隐藏行与「差异」列识别（使用临时合成工作簿）。"""
 
